@@ -72,12 +72,16 @@ class CodeOwnersFile:
         self.longest_owner_str = 0
         counter = 0
         for raw_line in reversed(self.full_path.read_text().splitlines()):
-            pieces = [piece for piece in raw_line.split(" ") if piece]
-            if len(pieces) < 2:
+            pieces = raw_line.split()
+            if not pieces or pieces[0].startswith("#"):
                 continue
 
             pattern = pieces[0]
-            owners = pieces[1:]
+            owners = []
+            for owner in pieces[1:]:
+                if owner.startswith("#"):
+                    break
+                owners.append(owner)
 
             counter += 1
             rule = rule_from_pattern(pattern, base_path=self.project_root, source=(self.full_path, counter))
@@ -99,7 +103,7 @@ class CodeOwnersFile:
                 owners.add(owner)
         return sorted(owners)
 
-    def list_files(self, *args: str) -> Iterator[str]:
+    def list_files(self, *args: str, unowned: bool = False) -> Iterator[str]:
         self.parse()
 
         filters = []
@@ -117,14 +121,16 @@ class CodeOwnersFile:
 
             absolute_path = self.project_root / relative_path
             matched_entry = self.match(absolute_path)
-            if matched_entry:
+            if not matched_entry or not matched_entry.owners:
+                if unowned:
+                    yield relative_path
+            elif not unowned:
                 yield f"{self.format_owners(matched_entry.owners):{self.longest_owner_str}}  {relative_path}"
 
     def git_ls_files(self) -> List[str]:
         """Return a list of relative paths of Git files in the project root."""
-        return (  # pragma: no cover
-            subprocess.run(["git", "ls-files"], cwd=self.project_root, capture_output=True).stdout.decode().splitlines()
-        )
+        result = subprocess.run(["git", "ls-files", "-z"], cwd=self.project_root, capture_output=True, check=True)
+        return [path for path in result.stdout.decode().split("\0") if path]
 
     def match(self, absolute_path: Path) -> Optional[CodeOwnerEntry]:
         """Match an entry to an absolute path.

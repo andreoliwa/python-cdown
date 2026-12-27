@@ -50,8 +50,13 @@ def ls_owners(context):
 
 @code_owners_cli.command()
 @click.argument("names", nargs=-1, required=False)
+@click.option("--unowned", is_flag=True, help="List only paths without owners and exit with status 1 if any are found.")
 @click.pass_context
-def ls_files(context, names):
+def ls_files(context, names, unowned):
     """List files and its owners; input one or multiple names to filter files."""
-    for file in CodeOwnersFile(get_project(context)).list_files(*names):
+    found = False
+    for file in CodeOwnersFile(get_project(context)).list_files(*names, unowned=unowned):
         click.echo(file)
+        found = True
+    if unowned and found:
+        context.exit(1)

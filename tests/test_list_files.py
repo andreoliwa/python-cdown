@@ -40,3 +40,32 @@ def test_filter_files(git_ls_files, github_example):
     result = CliRunner().invoke(code_owners_cli, ["--project", str(github_example), "ls-files", "we", "ot"])
     assert result.output.splitlines() == expected
     assert result.exit_code == 0
+
+
+@mock.patch.object(CodeOwnersFile, "git_ls_files", return_value=["app.py", "docs/intro.md", "new file.txt"])
+def test_unowned_files(git_ls_files, tmp_path):
+    (tmp_path / "CODEOWNERS").write_text("*.py @devs\n")
+    expected = ["docs/intro.md", "new file.txt"]
+    assert list(CodeOwnersFile(tmp_path).list_files(unowned=True)) == expected
+
+    args = ["--project", str(tmp_path), "ls-files", "--unowned"]
+    result = CliRunner().invoke(code_owners_cli, args)
+    assert result.output.splitlines() == expected
+    assert result.exit_code == 1
+
+    result = CliRunner().invoke(code_owners_cli, args + ["docs/"])
+    assert result.output.splitlines() == ["docs/intro.md"]
+    assert result.exit_code == 1
+
+    result = CliRunner().invoke(code_owners_cli, args + ["app.py"])
+    assert result.output == ""
+    assert result.exit_code == 0
+
+
+@mock.patch.object(CodeOwnersFile, "git_ls_files", return_value=["app.py", "docs/intro.md"])
+def test_pattern_without_owners_clears_previous_match(git_ls_files, tmp_path):
+    (tmp_path / "CODEOWNERS").write_text("* @team\n/docs/ # no owner\n")
+    owners = CodeOwnersFile(tmp_path)
+    assert list(owners.list_files(unowned=True)) == ["docs/intro.md"]
+    assert list(owners.list_files()) == ["@team  app.py"]
+    assert owners.list_owners() == ["@team"]
